@@ -1,6 +1,7 @@
 
 import streamlit as st
 import requests
+import pandas as pd
 
 # --------------------------------------------------
 # CONFIGURATION
@@ -177,6 +178,11 @@ st.divider()
 # COMMUNITY OVERVIEW
 # --------------------------------------------------
 
+
+# --------------------------------------------------
+# COMMUNITY OVERVIEW
+# --------------------------------------------------
+
 st.subheader("Community Overview")
 
 if api_available:
@@ -198,12 +204,101 @@ if api_available:
         if issue["status"] == "Resolved"
     )
 
+    # Calculate community insights
+    unresolved = total_reports - resolved
+
+    resolution_rate = (
+        (resolved / total_reports) * 100
+        if total_reports > 0
+        else 0
+    )
+
+    # Display overview metrics
     col1, col2, col3, col4 = st.columns(4)
 
     col1.metric("Total Reports", total_reports)
     col2.metric("Acknowledged", acknowledged)
     col3.metric("In Progress", in_progress)
     col4.metric("Resolved", resolved)
+
+    # Display additional insights
+    insight_col1, insight_col2 = st.columns(2)
+
+    insight_col1.metric(
+        "Unresolved Reports",
+        unresolved
+    )
+
+    insight_col2.metric(
+        "Resolution Rate",
+        f"{resolution_rate:.1f}%"
+    )
+
+    # --------------------------------------------------
+    # COMMUNITY ANALYTICS
+    # --------------------------------------------------
+
+    st.divider()
+    st.subheader("Community Analytics")
+
+    if total_reports > 0:
+
+        # Count reports by status
+        status_counts = {
+            status: sum(
+                1 for issue in issues
+                if issue["status"] == status
+            )
+            for status in STATUSES
+        }
+
+        # Count reports by category
+        category_counts = {}
+
+        for issue in issues:
+            category = issue["category"]
+
+            category_counts[category] = (
+                category_counts.get(category, 0) + 1
+            )
+
+        chart_col1, chart_col2 = st.columns(2)
+
+        with chart_col1:
+
+            st.markdown("**Reports by Status**")
+
+            status_df = pd.DataFrame({
+                "Status": list(status_counts.keys()),
+                "Reports": list(status_counts.values())
+            })
+
+            st.bar_chart(
+                status_df,
+                x="Status",
+                y="Reports"
+            )
+
+        with chart_col2:
+
+            st.markdown("**Reports by Category**")
+
+            category_df = pd.DataFrame({
+                "Category": list(category_counts.keys()),
+                "Reports": list(category_counts.values())
+            })
+
+            st.bar_chart(
+                category_df,
+                x="Category",
+                y="Reports"
+            )
+
+    else:
+
+        st.info(
+            "Analytics will appear when community reports are submitted."
+        )
 
 else:
 
@@ -218,7 +313,6 @@ else:
     col2.metric("Acknowledged", "—")
     col3.metric("In Progress", "—")
     col4.metric("Resolved", "—")
-
 
 st.divider()
 
@@ -325,6 +419,7 @@ with report_tab:
 # COMMUNITY DASHBOARD
 # --------------------------------------------------
 
+
 with dashboard_tab:
 
     st.subheader("Community Reports")
@@ -346,21 +441,114 @@ with dashboard_tab:
     else:
 
         st.write(
-            "Explore the issues reported by your community."
+            "Explore and filter the issues reported by your community."
         )
 
-        # Display all community reports
-        st.dataframe(
-            issues,
-            use_container_width=True,
-            hide_index=True
-        )
+        # --------------------------------------------------
+        # DASHBOARD FILTERS
+        # --------------------------------------------------
+
+        st.subheader("Find Community Reports")
+
+        filter_col1, filter_col2, filter_col3 = st.columns(3)
+
+        with filter_col1:
+            search_query = st.text_input(
+                "Search reports",
+                placeholder="Search title or location..."
+            )
+
+        # Get categories dynamically from existing reports
+        categories = sorted({
+            issue["category"] for issue in issues
+        })
+
+        with filter_col2:
+            selected_category = st.selectbox(
+                "Filter by category",
+                ["All Categories"] + categories
+            )
+
+        with filter_col3:
+            selected_status = st.selectbox(
+                "Filter by status",
+                ["All Statuses"] + STATUSES
+            )
+
+        # --------------------------------------------------
+        # APPLY FILTERS
+        # --------------------------------------------------
+
+        filtered_issues = []
+
+        for issue in issues:
+
+            # Search title, location and description
+            search_text = (
+                search_query.strip().lower()
+            )
+
+            matches_search = (
+                search_text in issue["title"].lower()
+                or search_text in issue["location"].lower()
+                or search_text in issue["description"].lower()
+            )
+
+            matches_category = (
+                selected_category == "All Categories"
+                or issue["category"] == selected_category
+            )
+
+            matches_status = (
+                selected_status == "All Statuses"
+                or issue["status"] == selected_status
+            )
+
+            if (
+                matches_search
+                and matches_category
+                and matches_status
+            ):
+                filtered_issues.append(issue)
+
+        # --------------------------------------------------
+        # DISPLAY FILTERED RESULTS
+        # --------------------------------------------------
 
         st.divider()
+
+        result_col1, result_col2 = st.columns(2)
+
+        result_col1.metric(
+            "Matching Reports",
+            len(filtered_issues)
+        )
+
+        result_col2.metric(
+            "Total Community Reports",
+            len(issues)
+        )
+
+        if filtered_issues:
+
+            st.dataframe(
+                filtered_issues,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.warning(
+                "No reports match your selected filters. "
+                "Try changing your search or filter options."
+            )
 
         # --------------------------------------------------
         # ADMIN STATUS MANAGEMENT
         # --------------------------------------------------
+
+        st.divider()
 
         st.subheader("Admin Status Management")
 
@@ -368,7 +556,8 @@ with dashboard_tab:
             "Select a community report and update its status."
         )
 
-        # Create issue selection options
+        # Keep all reports available for administration,
+        # even when dashboard filters are active.
         issue_options = {
             f"#{issue['id']} - {issue['title']}": issue['id']
             for issue in issues
@@ -382,7 +571,6 @@ with dashboard_tab:
 
         selected_issue_id = issue_options[selected_issue]
 
-        # Find selected issue
         current_issue = next(
             issue for issue in issues
             if issue["id"] == selected_issue_id
@@ -394,7 +582,6 @@ with dashboard_tab:
             f"Current Status: **{current_status}**"
         )
 
-        # Select new status
         new_status = st.selectbox(
             "Update status",
             STATUSES,
@@ -402,7 +589,6 @@ with dashboard_tab:
             key="admin_status_selector"
         )
 
-        # Update status button
         if st.button(
             "Update Status",
             key="update_status_button"
@@ -437,12 +623,4 @@ with dashboard_tab:
                     )
 
 
-# --------------------------------------------------
-# FOOTER
-# --------------------------------------------------
-
-st.divider()
-
-st.caption(
-    "CivicSignal | Community-powered civic intelligence"
-)
+        
